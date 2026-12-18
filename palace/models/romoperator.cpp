@@ -20,6 +20,7 @@
 #include <utility>
 #include <mfem.hpp>
 #include "fem/bilinearform.hpp"
+#include "fem/libceed/ceed.hpp"
 #include "fem/gridfunction.hpp"
 #include "fem/integrator.hpp"
 #include "linalg/operator.hpp"
@@ -780,8 +781,12 @@ RomOperator::RomOperator(const IoData &iodata, SpaceOperator &space_op,
         }
       }
       const double error = linalg::Norml2(space_op.GetComm(), y);
+      // A missing term gives an O(1) error. Backends that apply operators in single
+      // precision (/gpu/metal) leave a round-off of about 1e-8, so the tolerance follows the
+      // backend's precision.
+      const double tol = ceed::Print().starts_with("/gpu/metal") ? 1.0e-5 : 1.0e-10;
       MFEM_VERIFY(
-          error <= 1.0e-10 * scale,
+          error <= tol * scale,
           "PROM factored terms do not reproduce the frequency-dependent system matrix "
           "(relative error "
               << error / scale << ")!");
