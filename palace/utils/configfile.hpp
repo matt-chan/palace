@@ -1602,6 +1602,12 @@ public:
   // Backend for libCEED (https://libceed.org/en/latest/gettingstarted/#backends).
   std::string ceed_backend = "";
 
+  // Optional separate libCEED backend for the operators of the multigrid preconditioner
+  // and the error estimator (for example a single precision GPU backend, while the system
+  // operator of the Krylov solver and the postprocessing use ceed_backend in double
+  // precision).
+  std::string ceed_pc_backend = "";
+
   // Solver objects.
   DrivenSolverData driven = {};
   EigenSolverData eigenmode = {};

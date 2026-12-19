@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:palace:schema:6-9-0",
+  "$id": "urn:palace:schema:6-10-0",
   "title": "Configuration File Schema",
   "description": "Palace configuration file schema for 3D electromagnetic simulations.",
   "type": "object",
@@ -404,6 +404,12 @@
           "type": "string",
           "description": "Specifies the [libCEED backend](https://libceed.org/en/latest/gettingstarted/#backends) to use. If omitted, Palace selects a suitable backend based on [Device](@ref config-solver-device).",
           "minLength": 1
+        },
+        "PreconditionerBackend": {
+          "type": "string",
+          "description": "Specifies a separate [libCEED backend](https://libceed.org/en/latest/gettingstarted/#backends) for the operators of the multigrid preconditioner and the error estimation of the frequency domain and time domain electromagnetic solvers. The system operator of the Krylov solver and the postprocessing use [Backend](@ref config-solver-backend). For example, a single precision GPU backend such as `\"/gpu/metal\"` for the preconditioner, with a double precision CPU backend for the rest, keeps the accuracy of the solution at the solver tolerance. If omitted, the preconditioner uses [Backend](@ref config-solver-backend).",
+          "minLength": 1,
+          "x-palace-advanced": true
         },
         "Eigenmode": {
           "$ref": "#/$defs/Eigenmode",

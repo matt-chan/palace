@@ -30,6 +30,14 @@ do not need to provide a value for this option and can instead rely on *Palace*'
 which selects the most appropriate backend for the given value of
 [`config["Solver"]["Device"]`](../config/reference.md#config-solver).
 
+The operators of the multigrid preconditioner can use a different libCEED backend, set
+with [`config["Solver"]["PreconditionerBackend"]`](../config/reference.md#config-solver).
+The preconditioner only needs to approximate the inverse of the system matrix, so a fast
+single precision backend is enough there, while the system operator of the Krylov solver
+and the postprocessing use `config["Solver"]["Backend"]` in double precision, and the
+solution is accurate to the linear solver tolerance. The error estimation, whose indicators
+only steer the adaptive mesh refinement, also uses the preconditioner backend.
+
 In order to take full advantage of the performance benefits made available by GPU-
 acceleration, it is recommended to make use of
 [operator partial assembly](https://mfem.org/performance/), activated when the value of

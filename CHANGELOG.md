@@ -67,6 +67,12 @@ See the [developer notes on schema versioning](https://awslabs.github.io/palace/
     convergence and polynomial exactness on hexahedra and tetrahedra with anisotropic
     materials, for the mass and curl-curl terms and for PEC, PMC and impedance boundaries.
     [PR 1361](https://github.com/awslabs/palace/pull/1361).
+  - Added `config["Solver"]["PreconditionerBackend"]`, a separate libCEED backend for the
+    operators of the multigrid preconditioner and the error estimation of the
+    electromagnetic solvers. The system operator of the Krylov solver and the
+    postprocessing use `config["Solver"]["Backend"]`, so a single precision GPU backend can
+    speed up the preconditioner without limiting the accuracy of the solution.
+    SchemaVer 6-10-0
 
 #### Interface Changes
 

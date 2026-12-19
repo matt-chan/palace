@@ -3189,6 +3189,80 @@ TEST_CASE("libCEED packed complex empty local operators",
   }
 }
 
+TEST_CASE("libCEED preconditioner backend", "[libCEED][Serial][Parallel]")
+{
+  // Initialize a second set of Ceed contexts for the preconditioner operators, restoring
+  // the configuration of the test run afterwards (also when a check throws).
+  struct RestoreBackend
+  {
+    const std::string resource = ceed::Print();
+    ~RestoreBackend()
+    {
+      ceed::Finalize();
+      ceed::Initialize(resource.c_str(), PALACE_LIBCEED_JIT_SOURCE_DIR);
+    }
+  } restore;
+  ceed::Finalize();
+  ceed::Initialize(restore.resource.c_str(), PALACE_LIBCEED_JIT_SOURCE_DIR,
+                   "/cpu/self/ref/serial");
+  fem::DefaultIntegrationOrder::p_trial = 2;
+  fem::DefaultIntegrationOrder::q_order_jac = true;
+  fem::DefaultIntegrationOrder::q_order_extra_pk = 0;
+  fem::DefaultIntegrationOrder::q_order_extra_qk = 0;
+  {
+    REQUIRE(ceed::HasPreconditionerBackend());
+    CHECK(ceed::Print() == restore.resource);
+    CHECK(ceed::PrintPreconditioner().starts_with("/cpu/self/ref/serial"));
+    const std::vector<Ceed> primary = ceed::internal::GetCeedObjects();
+    const auto InSet = [](Ceed ceed, const std::vector<Ceed> &ceeds)
+    { return std::ranges::find(ceeds, ceed) != ceeds.end(); };
+    std::vector<Ceed> pc;
+    {
+      ceed::PreconditionerBackendScope scope;
+      pc = ceed::internal::GetCeedObjects();
+      {
+        ceed::PreconditionerBackendScope nested;
+        CHECK(ceed::internal::GetCeedObjects() == pc);
+      }
+      CHECK(ceed::internal::GetCeedObjects() == pc);
+    }
+    CHECK(ceed::internal::GetCeedObjects() == primary);
+    REQUIRE(!pc.empty());
+    CHECK_FALSE(InSet(pc[0], primary));
+    CHECK(&ceed::internal::GetCeedObjectSet(pc[0]) !=
+          &ceed::internal::GetCeedObjectSet(primary[0]));
+
+    // The same form assembled on both backends.
+    auto smesh = mfem::Mesh::MakeCartesian3D(2 * Mpi::Size(Mpi::World()), 2, 2,
+                                             mfem::Element::TETRAHEDRON);
+    Mesh mesh(Mpi::World(), smesh);
+    mfem::ND_FECollection fec(2, 3);
+    FiniteElementSpace fespace(mesh, &fec);
+    BilinearForm a(fespace);
+    a.AddDomainIntegrator<CurlCurlMassIntegrator>();
+    auto op = a.PartialAssemble();
+    std::unique_ptr<ceed::Operator> op_pc;
+    {
+      ceed::PreconditionerBackendScope scope;
+      op_pc = a.PartialAssemble();
+    }
+    // A backend may create the operator on a delegate Ceed: compare the root parent.
+    const auto OperatorCeed = [](CeedOperator op)
+    {
+      Ceed parent;
+      CHECK(!CeedGetParent(CeedOperatorReturnCeed(op), &parent));
+      const Ceed root = parent;
+      CHECK(!CeedDestroy(&parent));
+      return root;
+    };
+    CHECK(InSet(OperatorCeed((*op)[0]), primary));
+    CHECK(InSet(OperatorCeed((*op_pc)[0]), pc));
+    CHECK(ceed::internal::GetCeedObjectSet(CeedOperatorReturnCeed((*op)[0])) == primary);
+    CHECK(ceed::internal::GetCeedObjectSet(CeedOperatorReturnCeed((*op_pc)[0])) == pc);
+    TestCeedOperatorMult(*op_pc, *op, false);
+  }
+}
+
 // Opt in with "[ComplexPreconditionerBenchmark]" or "[Benchmark]". Orders 2/3/4
 // run on a 768-tet mesh with one rank; --benchmark-ref-levels adds refinements.
 // One rank keeps both volume and absorbing-boundary terms in the timed operator.

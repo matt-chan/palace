@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <type_traits>
+#include "fem/libceed/ceed.hpp"
 #include "linalg/errorestimator.hpp"
 #include "models/spaceoperator.hpp"
 #include "utils/iodata.hpp"
@@ -29,6 +30,10 @@ class FluxErrorEstimator
 public:
   FluxErrorEstimator(SpaceOperator &space_op, const IoData &iodata)
   {
+    // The error indicators steer the mesh refinement and are no part of the computed
+    // solution: like the preconditioner, they are assembled on the preconditioner backend,
+    // if there is one (see ceed::PreconditionerBackendScope).
+    ceed::PreconditionerBackendScope pc_backend;
     const bool is_2d = (space_op.GetNDSpace().Dimension() < 3);
     if (is_2d)
     {

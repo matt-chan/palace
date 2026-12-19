@@ -2313,6 +2313,10 @@ void SpaceOperator::AssemblePreconditioner(
       (dfi.empty() && fi.empty() && dfbi.empty() && fbi.empty() && fpi.empty() &&
        frbi.empty() && fpbi.empty() && dfbi_flip_add.empty() && pml_im.empty())};
   Mpi::GlobalMin(2, empty, GetComm());
+  // The level operators use the preconditioner's libCEED backend, if one is configured.
+  // The coefficients above are evaluated first, as they may solve for wave port modes,
+  // which use the primary backend.
+  ceed::PreconditionerBackendScope pc_backend;
   if (!empty[0])
   {
     br_vec = AssembleOperators(GetNDSpaces(), &dfr, &fr, &dfbr, &fbr, &fpr, &frbr, &fpbr,
@@ -2400,6 +2404,10 @@ void SpaceOperator::AssemblePreconditioner(
   int empty = (dfr.empty() && fr.empty() && dfbr.empty() && fbr.empty() && frbr.empty() &&
                pml.empty());
   Mpi::GlobalMin(1, &empty, GetComm());
+  // The level operators use the preconditioner's libCEED backend, if one is configured.
+  // The coefficients above are evaluated first, as they may solve for wave port modes,
+  // which use the primary backend.
+  ceed::PreconditionerBackendScope pc_backend;
   if (!empty)
   {
     br_vec = AssembleOperators(GetNDSpaces(), &dfr, &fr, &dfbr, &fbr, nullptr, &frbr,
@@ -2441,6 +2449,10 @@ void SpaceOperator::AssemblePreconditioner(
   CheckPMLOperatorType<Operator>(mat_op);
   int empty = (dfr.empty() && fr.empty() && dfbr.empty() && fbr.empty() && frbr.empty());
   Mpi::GlobalMin(1, &empty, GetComm());
+  // The level operators use the preconditioner's libCEED backend, if one is configured.
+  // The coefficients above are evaluated first, as they may solve for wave port modes,
+  // which use the primary backend.
+  ceed::PreconditionerBackendScope pc_backend;
   if (!empty)
   {
     br_vec = AssembleOperators(GetNDSpaces(), &dfr, &fr, &dfbr, &fbr, nullptr, &frbr,
@@ -2670,7 +2682,11 @@ std::unique_ptr<OperType> SpaceOperator::GetPreconditionerMatrix(ScalarType a0,
 std::unique_ptr<ComplexOperator> SpaceOperator::GetSystemOperator(double omega,
                                                                   const ComplexOperator &P)
 {
-  if (pc_mat_real || pc_mat_shifted || GetNDSpaces().GetNumLevels() < 2)
+  // With a separate preconditioner backend (for example in single precision), the finest
+  // level is not the system operator: the caller assembles K, C, M and A2 on the primary
+  // backend instead.
+  if (pc_mat_real || pc_mat_shifted || GetNDSpaces().GetNumLevels() < 2 ||
+      ceed::HasPreconditionerBackend())
   {
     return {};
   }

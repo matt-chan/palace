@@ -2211,6 +2211,7 @@ SolverData::SolverData(const json &solver)
   q_order_extra = solver.value("QuadratureOrderExtra", q_order_extra);
   device = solver.value("Device", device);
   ceed_backend = solver.value("Backend", ceed_backend);
+  ceed_pc_backend = solver.value("PreconditionerBackend", ceed_pc_backend);
 
   driven = ParseOptional<DrivenSolverData>(solver, "Driven");
   eigenmode = ParseOptional<EigenSolverData>(solver, "Eigenmode");

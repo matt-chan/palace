@@ -90,7 +90,8 @@ static std::string ConfigureDevice(Device device)
   return device_str;
 }
 
-static void ConfigureCeedBackend(const std::string &ceed_backend)
+static void ConfigureCeedBackend(const std::string &ceed_backend,
+                                 const std::string &ceed_pc_backend)
 {
   // Initialize libCEED (only after MFEM device is configured).
   std::string default_ceed_backend;
@@ -112,15 +113,27 @@ static void ConfigureCeedBackend(const std::string &ceed_backend)
   }
   const std::string &backend =
       !ceed_backend.empty() ? ceed_backend.c_str() : default_ceed_backend.c_str();
-  ceed::Initialize(backend.c_str(), GetPalaceCeedJitSourceDir());
+  const bool pc_backend = !ceed_pc_backend.empty() && ceed_pc_backend != backend;
+  ceed::Initialize(backend.c_str(), GetPalaceCeedJitSourceDir(),
+                   pc_backend ? ceed_pc_backend.c_str() : nullptr);
 
-  // Check that the provided resource matches the requested one.
+  // Check that the provided resources match the requested ones.
   std::string ceed_resource = ceed::Print();
   if (!ceed_resource.starts_with(backend))
   {
     Mpi::Warning(
         "libCEED is not using the requested backend!\nRequested \"{}\", got \"{}\"!\n",
         backend, ceed_resource);
+  }
+  if (pc_backend)
+  {
+    std::string ceed_pc_resource = ceed::PrintPreconditioner();
+    if (!ceed_pc_resource.starts_with(ceed_pc_backend))
+    {
+      Mpi::Warning("libCEED is not using the requested preconditioner backend!\nRequested "
+                   "\"{}\", got \"{}\"!\n",
+                   ceed_pc_backend, ceed_pc_resource);
+    }
   }
 }
 
@@ -158,6 +171,10 @@ static void PrintPalaceInfo(MPI_Comm comm, int np, int nt, int ngpu, mfem::Devic
   resource << "\n";
   device.Print(resource);
   resource << "libCEED backend: " << ceed::Print();
+  if (ceed::HasPreconditionerBackend())
+  {
+    resource << "\nlibCEED preconditioner backend: " << ceed::PrintPreconditioner();
+  }
   Mpi::Print(comm, "{}\n\n", resource.str());
   Mpi::Barrier(comm);
 }
@@ -297,7 +314,7 @@ int main(int argc, char *argv[])
   }
   utils::ConfigureMemory(device_str, device_id);
   mfem::Device device(device_str, device_id);
-  ConfigureCeedBackend(iodata.solver.ceed_backend);
+  ConfigureCeedBackend(iodata.solver.ceed_backend, iodata.solver.ceed_pc_backend);
   device.SetGPUAwareMPI(utils::QueryGPUAwareMPI());
 
   // Initialize Hypre and, optionally, SLEPc/PETSc.

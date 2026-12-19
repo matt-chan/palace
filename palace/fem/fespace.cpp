@@ -184,9 +184,8 @@ void FiniteElementSpace::ResetCeedObjects()
   active_restr.clear();
   interp_restr.clear();
   interp_range_restr.clear();
-  for (std::size_t i = 0; i < ceed::internal::GetCeedObjects().size(); i++)
+  for (Ceed ceed : ceed::internal::GetAllCeedObjects())
   {
-    Ceed ceed = ceed::internal::GetCeedObjects()[i];
     basis.emplace(ceed, ceed::GeometryObjectMap<CeedBasis>());
     restr.emplace(ceed, ceed::GeometryObjectMap<CeedElemRestriction>());
     active_restr.emplace(ceed, ceed::GeometryObjectMap<CeedElemRestriction>());

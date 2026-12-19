@@ -318,14 +318,17 @@ namespace
 void IntegrateErrors(const ceed::Operator &integ_op, const std::vector<const Vector *> &u,
                      Vector &estimates)
 {
-  // libCEED adds into the estimates in the memory space of its backend, which is the host
-  // also when MFEM uses a device but libCEED a CPU backend (as for the debug device), so
-  // the copy there must be the valid one.
-  const CeedMemType mem = ceed::GetUsableMemType(ceed::internal::GetCeedObjects()[0]);
+  // The vectors are created on the Ceed objects of the backend which assembled the operator
+  // (the preconditioner backend, if there is one: see FluxErrorEstimator). libCEED adds
+  // into the estimates in the memory space of that backend, which is the host also when
+  // MFEM uses a device but libCEED a CPU backend (as for the debug device), so the copy
+  // there must be the valid one.
+  const auto &ceeds = ceed::internal::GetCeedObjectSet(CeedOperatorReturnCeed(integ_op[0]));
+  const CeedMemType mem = ceed::GetUsableMemType(ceeds[0]);
   auto *estimates_data = estimates.ReadWrite(mem == CEED_MEM_DEVICE);
-  PalacePragmaOmp(parallel if (ceed::internal::NumCeeds() > 1))
+  PalacePragmaOmp(parallel if (ceeds.size() > 1))
   {
-    Ceed ceed = ceed::internal::GetCeedObjects()[utils::GetThreadNum()];
+    Ceed ceed = ceeds[utils::GetThreadNum()];
 
     // We need to update the state of the underlying libCEED vectors to indicate that the
     // data has changed. Each thread has its own set of vectors, referencing the same

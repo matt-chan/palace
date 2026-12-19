@@ -3,7 +3,9 @@
 
 #include "ceed.hpp"
 
+#include <algorithm>
 #include <string_view>
+#include <ceed/backend.h>
 #include "basis.hpp"
 #include "utils/omp.hpp"
 
@@ -13,11 +15,12 @@ namespace palace::ceed
 namespace internal
 {
 
-static std::vector<Ceed> ceeds;
+static std::vector<Ceed> ceeds, pc_ceeds;
+static bool use_pc_ceeds = false;
 
 const std::vector<Ceed> &GetCeedObjects()
 {
-  return ceeds;
+  return use_pc_ceeds ? pc_ceeds : ceeds;
 }
 
 std::size_t NumCeeds()
@@ -25,9 +28,34 @@ std::size_t NumCeeds()
   return GetCeedObjects().size();
 }
 
+std::vector<Ceed> GetAllCeedObjects()
+{
+  std::vector<Ceed> all(ceeds);
+  all.insert(all.end(), pc_ceeds.begin(), pc_ceeds.end());
+  return all;
+}
+
+const std::vector<Ceed> &GetCeedObjectSet(Ceed ceed)
+{
+  // CeedGetParent returns a new reference: only the address is needed here.
+  Ceed parent;
+  PalaceCeedCall(ceed, CeedGetParent(ceed, &parent));
+  const Ceed root = parent;
+  PalaceCeedCall(ceed, CeedDestroy(&parent));
+  if (std::find(pc_ceeds.begin(), pc_ceeds.end(), root) != pc_ceeds.end())
+  {
+    return pc_ceeds;
+  }
+  return ceeds;
+}
+
 }  // namespace internal
 
-void Initialize(const char *resource, const char *jit_source_dir)
+namespace
+{
+
+void InitializeCeeds(const char *resource, const char *jit_source_dir,
+                     std::vector<Ceed> &ceeds)
 {
   PalacePragmaOmp(parallel)
   {
@@ -36,17 +64,17 @@ void Initialize(const char *resource, const char *jit_source_dir)
       // Only parallelize libCEED operators over threads when not using the GPU.
       const int nt =
           std::string_view(resource).starts_with("/cpu") ? utils::GetNumActiveThreads() : 1;
-      internal::ceeds.resize(nt, nullptr);
+      ceeds.resize(nt, nullptr);
     }
   }
 
   // Master thread initializes all Ceed objects (ineherently sequential anyway due to shared
   // resources).
-  for (std::size_t i = 0; i < internal::ceeds.size(); i++)
+  for (std::size_t i = 0; i < ceeds.size(); i++)
   {
-    int ierr = CeedInit(resource, &internal::ceeds[i]);
+    int ierr = CeedInit(resource, &ceeds[i]);
     MFEM_VERIFY(!ierr, "Failed to initialize libCEED with resource " << resource << "!");
-    Ceed ceed = internal::ceeds[i];
+    Ceed ceed = ceeds[i];
 
     // Configure error handling (allow errors to be handled by PalaceCeedCallBackend or
     // PalaceCeedCall).
@@ -60,6 +88,37 @@ void Initialize(const char *resource, const char *jit_source_dir)
   }
 }
 
+void FinalizeCeeds(std::vector<Ceed> &ceeds)
+{
+  for (std::size_t i = 0; i < ceeds.size(); i++)
+  {
+    int ierr = CeedDestroy(&ceeds[i]);
+    MFEM_VERIFY(!ierr, "Failed to finalize libCEED!");
+  }
+  ceeds.clear();
+}
+
+std::string PrintResource(const std::vector<Ceed> &ceeds)
+{
+  MFEM_VERIFY(!ceeds.empty(),
+              "libCEED must be initialized before querying the active backend!");
+  Ceed ceed = ceeds[0];
+  const char *ceed_resource;
+  PalaceCeedCall(ceed, CeedGetResource(ceed, &ceed_resource));
+  return std::string(ceed_resource);
+}
+
+}  // namespace
+
+void Initialize(const char *resource, const char *jit_source_dir, const char *pc_resource)
+{
+  InitializeCeeds(resource, jit_source_dir, internal::ceeds);
+  if (pc_resource && *pc_resource)
+  {
+    InitializeCeeds(pc_resource, jit_source_dir, internal::pc_ceeds);
+  }
+}
+
 void Finalize()
 {
   // Cached bases own references to their creating Ceed contexts and must be released before
@@ -67,22 +126,37 @@ void Finalize()
   internal::FinalizeBasisCache();
 
   // Destroy Ceed context(s).
-  for (std::size_t i = 0; i < internal::ceeds.size(); i++)
-  {
-    int ierr = CeedDestroy(&internal::ceeds[i]);
-    MFEM_VERIFY(!ierr, "Failed to finalize libCEED!");
-  }
-  internal::ceeds.clear();
+  FinalizeCeeds(internal::ceeds);
+  FinalizeCeeds(internal::pc_ceeds);
+  internal::use_pc_ceeds = false;
 }
 
 std::string Print()
 {
-  MFEM_VERIFY(!internal::GetCeedObjects().empty(),
-              "libCEED must be initialized before querying the active backend!");
-  Ceed ceed = internal::GetCeedObjects()[0];
-  const char *ceed_resource;
-  PalaceCeedCall(ceed, CeedGetResource(ceed, &ceed_resource));
-  return std::string(ceed_resource);
+  return PrintResource(internal::ceeds);
+}
+
+std::string PrintPreconditioner()
+{
+  return HasPreconditionerBackend() ? PrintResource(internal::pc_ceeds) : Print();
+}
+
+bool HasPreconditionerBackend()
+{
+  return !internal::pc_ceeds.empty();
+}
+
+PreconditionerBackendScope::PreconditionerBackendScope() : prev(internal::use_pc_ceeds)
+{
+  MFEM_ASSERT(!utils::InParallel(),
+              "PreconditionerBackendScope cannot change the libCEED backend within an "
+              "OpenMP parallel region!");
+  internal::use_pc_ceeds = HasPreconditionerBackend();
+}
+
+PreconditionerBackendScope::~PreconditionerBackendScope()
+{
+  internal::use_pc_ceeds = prev;
 }
 
 CeedMemType GetUsableMemType(Ceed ceed)

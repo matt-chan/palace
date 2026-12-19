@@ -326,12 +326,12 @@ auto BuildCeedGeomFactorData(
   // element geometry type and corresponding geometry factor data. libCEED operators will be
   // constructed in parallel over threads, where each thread builds a composite operator
   // with sub-operators for each geometry.
-  const std::size_t nt = ceed::internal::NumCeeds();
-  auto it = std::find(ceed::internal::GetCeedObjects().begin(),
-                      ceed::internal::GetCeedObjects().end(), ceed);
-  MFEM_VERIFY(it != ceed::internal::GetCeedObjects().end(),
+  const auto &ceeds = ceed::internal::GetCeedObjectSet(ceed);
+  const std::size_t nt = ceeds.size();
+  auto it = std::find(ceeds.begin(), ceeds.end(), ceed);
+  MFEM_VERIFY(it != ceeds.end(),
               "Unable to find matching Ceed context in BuildCeedGeomFactorData!");
-  std::size_t i = std::distance(ceed::internal::GetCeedObjects().begin(), it);
+  std::size_t i = std::distance(ceeds.begin(), it);
   mfem::FaceElementTransformations FET;
   mfem::IsoparametricTransformation T1, T2;
   ceed::GeometryObjectMap<ceed::CeedGeomFactorData> geom_data_map;
@@ -486,9 +486,8 @@ void Mesh::ResetCeedObjects()
     }
   }
   geom_data_attr.clear();
-  for (std::size_t i = 0; i < ceed::internal::GetCeedObjects().size(); i++)
+  for (Ceed ceed : ceed::internal::GetAllCeedObjects())
   {
-    Ceed ceed = ceed::internal::GetCeedObjects()[i];
     geom_data.emplace(ceed, ceed::GeometryObjectMap<ceed::CeedGeomFactorData>());
   }
 }

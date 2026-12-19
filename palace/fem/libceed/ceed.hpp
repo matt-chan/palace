@@ -45,14 +45,41 @@ template <typename T>
 using CeedObjectMap = std::unordered_map<Ceed, GeometryObjectMap<T>>;
 
 // Call libCEED's CeedInit for the given resource. The specific device to use is set prior
-// to this using mfem::Device.
-void Initialize(const char *resource, const char *jit_source_dir);
+// to this using mfem::Device. With a nonempty pc_resource, a second set of Ceed contexts is
+// initialized for that resource and used for the operators assembled within a
+// PreconditionerBackendScope (the multigrid preconditioner), while all other operators use
+// resource. For example, the preconditioner may use a single precision GPU backend while
+// the system operator of the Krylov solver and the postprocessing use double precision.
+void Initialize(const char *resource, const char *jit_source_dir,
+                const char *pc_resource = nullptr);
 
 // Finalize libCEED with CeedDestroy.
 void Finalize();
 
 // Get the configured libCEED backend.
 std::string Print();
+
+// Get the libCEED backend of the preconditioner operators (the same as Print() when no
+// separate preconditioner backend is configured).
+std::string PrintPreconditioner();
+
+// Whether a separate libCEED backend is configured for the preconditioner operators.
+bool HasPreconditionerBackend();
+
+// While an object of this class exists, libCEED operators are assembled with the Ceed
+// contexts of the preconditioner backend (no effect without one). Construct and destroy it
+// outside of OpenMP parallel regions.
+class PreconditionerBackendScope
+{
+private:
+  bool prev;
+
+public:
+  PreconditionerBackendScope();
+  ~PreconditionerBackendScope();
+  PreconditionerBackendScope(const PreconditionerBackendScope &) = delete;
+  PreconditionerBackendScope &operator=(const PreconditionerBackendScope &) = delete;
+};
 
 // Initialize a CeedVector from an mfem::Vector. When init is false, expects an existing
 // CeedVector of exactly the same length and only replaces its borrowed data pointer.
@@ -91,11 +118,22 @@ struct CeedAssemblyScratch
 namespace internal
 {
 
-// Access the Ceed objects initialized by CeedInit.
+// Access the Ceed objects initialized by CeedInit for the active backend (one per OpenMP
+// thread for CPU backends): those of the preconditioner backend within a
+// PreconditionerBackendScope, otherwise those of the primary backend.
 const std::vector<Ceed> &GetCeedObjects();
 
-// Convenience method for number of ceeds.
+// Convenience method for number of ceeds of the active backend.
 std::size_t NumCeeds();
+
+// Access the Ceed objects of all backends, for the setup and teardown of per-context
+// caches.
+std::vector<Ceed> GetAllCeedObjects();
+
+// Access the Ceed objects of the backend which initialized the given Ceed context, which
+// may also be a delegate of one of them (as the Ceed of an object which a backend created
+// on its delegate).
+const std::vector<Ceed> &GetCeedObjectSet(Ceed ceed);
 
 }  // namespace internal
 
