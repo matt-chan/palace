@@ -73,6 +73,9 @@ See the [developer notes on schema versioning](https://awslabs.github.io/palace/
     postprocessing use `config["Solver"]["Backend"]`, so a single precision GPU backend can
     speed up the preconditioner without limiting the accuracy of the solution.
     SchemaVer 6-10-0
+  - Added `config["Solver"]["Driven"]["EstimateError"]`: set to `false`, a driven simulation
+    without adaptive mesh refinement skips the error estimate and the time and memory of
+    its flux recovery solves. SchemaVer 6-11-0
 
 #### Interface Changes
 

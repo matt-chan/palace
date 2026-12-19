@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:palace:schema:6-10-0",
+  "$id": "urn:palace:schema:6-11-0",
   "title": "Configuration File Schema",
   "description": "Palace configuration file schema for 3D electromagnetic simulations.",
   "type": "object",
@@ -3397,6 +3397,11 @@
           "type": "boolean",
           "description": "Write the basis of the adaptive reduced-order model and its curl as MFEM grid functions (`gridfunction/driven/basis/`), and the reduced solution coefficients at every output frequency (`rom-basis-coefficients.csv`), so that the fields can be reconstructed offline at any output frequency as E(ω) = Σₖ yₖ(ω) Eₖ and B(ω) = (i/ω) Σₖ yₖ(ω) ∇×Eₖ. Requires an adaptive sweep ([AdaptiveTol](@ref config-solver-driven-adaptivetol) > 0), and no Floquet wave vector.",
           "default": false
+        },
+        "EstimateError": {
+          "type": "boolean",
+          "description": "Compute the error estimate of the solutions, written to `error-indicators.csv` and required for adaptive mesh refinement ([MaxIts](@ref config-model-refinement-maxits) > 0). Set to `false` to skip the flux recovery solves of the estimator, and their time and memory, when no error estimate is needed.",
+          "default": true
         },
         "AdaptiveCircuitSynthesisAnchorFreq": {
           "oneOf": [

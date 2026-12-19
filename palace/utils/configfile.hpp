@@ -1223,6 +1223,11 @@ public:
   // B(ω) = (i / ω) Σₖ yₖ(ω) ∇×Eₖ.
   bool adaptive_save_basis = false;
 
+  // Compute the error estimate of the solutions (written to error-indicators.csv, and
+  // required for adaptive mesh refinement). Without it, the flux recovery solves of the
+  // estimator are skipped.
+  bool estimate_error = true;
+
   // Screening frequencies ν of the anchor solves during circuit synthesis [GHz]
   // (nondimensionalized on input like the sweep frequencies), in ascending order. Each
   // anchor system (K₀ + ν²M) x = b_p is symmetric, and positive definite for any ν > 0 when

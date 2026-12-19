@@ -1284,6 +1284,26 @@ TEST_CASE("Config Driven Solver", "[config][Serial]")
                       ContainsSubstring("requires an adaptive frequency sweep"));
   }
 
+  SECTION("Error estimate")
+  {
+    json driven = {{"MinFreq", 1.0}, {"MaxFreq", 2.0}, {"FreqStep", 0.5}};
+    CHECK(config::DrivenSolverData(driven).estimate_error);
+    driven["EstimateError"] = false;
+    CHECK_FALSE(config::DrivenSolverData(driven).estimate_error);
+
+    // Adaptive mesh refinement needs the error estimate.
+    auto Check = [&driven](int max_it)
+    {
+      IoData iodata{Units(1.0, 1.0)};
+      iodata.problem.type = ProblemType::DRIVEN;
+      iodata.solver.driven = config::DrivenSolverData(driven);
+      iodata.model.refinement.max_it = max_it;
+      iodata.CheckConfiguration();
+    };
+    CHECK_NOTHROW(Check(0));
+    CHECK_THROWS_WITH(Check(2), ContainsSubstring("requires the error estimate"));
+  }
+
   SECTION("Circuit synthesis requires two distinct samples")
   {
     auto Check = [](ProblemType type, const json &driven)

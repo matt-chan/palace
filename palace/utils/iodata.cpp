@@ -629,6 +629,11 @@ void IoData::CheckConfiguration()
           "excitation, also to those with a plane wave: their radiation is part of "
           "the scattered field, its far field and the radar cross section!\n");
     }
+    // Adaptive mesh refinement is driven by the error estimate.
+    MFEM_VERIFY(solver.driven.estimate_error || model.refinement.max_it == 0,
+                "Driven adaptive mesh refinement (config[\"Model\"][\"Refinement\"]"
+                "[\"MaxIts\"] > 0) requires the error estimate "
+                "(config[\"Solver\"][\"Driven\"][\"EstimateError\"])!\n");
     // Driven (frequency) solver itself has no unsupported domain or boundary objects.
     // Can't synthesize non-LRC circuit (same conditions as eigenmode solver)
     MFEM_VERIFY(!solver.driven.adaptive_circuit_synthesis ||

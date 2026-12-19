@@ -295,6 +295,12 @@ materials. The wave number retains the mode's complex frequency.
 
 ### Error indicators
 
+The error estimate of a driven simulation costs a flux recovery solve per frequency
+sample. When it is not needed, without adaptive mesh refinement, it can be skipped with
+[`config["Solver"]["Driven"]["EstimateError"]`](../config/reference.md#config-solver-driven)
+set to `false`, which leaves out `error-indicators.csv` and the indicator of the field
+output.
+
 With frequency-dependent materials, the electric flux estimator recovers the complex
 physical displacement ``\mathbf{D}=\epsilon(i\omega)\mathbf{E}`` and weights its residual by
 the inverse stored-energy tensor ``W^{-1}(\omega)``. The recovery is the projection weighted
