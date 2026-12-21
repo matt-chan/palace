@@ -89,6 +89,7 @@ void ConcretizeLinear(const config::LinearSolverData &linear, json &j_linear)
                 {"PMLSubdomainSolver", ToString(linear.pml_subdomain_solver)},
                 {"PMLSmootherThreshold", linear.pml_smoother_threshold},
                 {"ReorderingReuse", linear.reorder_reuse},
+                {"ReleasePreconditioner", linear.release_pc},
                 {"PCSide", ToString(linear.pc_side)},
                 {"ColumnOrdering", ToString(linear.sym_factorization)},
                 {"STRUMPACKCompressionType", ToString(linear.strumpack_compression_type)},

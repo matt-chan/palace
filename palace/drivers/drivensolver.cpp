@@ -272,6 +272,12 @@ ErrorIndicator DrivenSolver::SweepUniform(SpaceOperator &space_op) const
       Mpi::Print("\n");
       ksp->Mult(RHS, E);
       E_prev.Push(E);
+      if (iodata.solver.linear.release_pc && ksp)
+      {
+        // Not kept through the postprocessing of this frequency and the assembly of the
+        // operators of the next one.
+        ksp->ReleasePreconditioner();
+      }
 
       if (omega_i + 1 == omega_sample.size() &&
           excitation_counter == port_excitations.Size())

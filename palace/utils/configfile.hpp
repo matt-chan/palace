@@ -1512,6 +1512,11 @@ public:
   // Reuse the sparsity pattern (reordering) for repeated factorizations.
   bool reorder_reuse = true;
 
+  // Release the preconditioner (its multigrid hierarchy and sparse direct factorizations)
+  // once a frequency of a driven simulation is solved, and build it again for the next
+  // one, instead of keeping it until the next factorization replaces it.
+  bool release_pc = false;
+
   // Choose left or right preconditioning.
   PreconditionerSide pc_side = PreconditionerSide::DEFAULT;
 

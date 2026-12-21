@@ -1414,6 +1414,8 @@ TEST_CASE("Config Linear PML preconditioner options", "[config][Serial]")
   const config::LinearSolverData defaults(json::object());
   CHECK(defaults.pml_smoother_threshold == 2.0);
   CHECK_FALSE(defaults.complex_coarse_solve);
+  CHECK_FALSE(defaults.release_pc);
+  CHECK(config::LinearSolverData(json{{"ReleasePreconditioner", true}}).release_pc);
   const config::LinearSolverData linear(
       json{{"PMLSmootherThreshold", 3.0}, {"ComplexCoarseSolve", false}});
   CHECK(linear.pml_smoother_threshold == 3.0);

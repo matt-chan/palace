@@ -76,6 +76,14 @@ See the [developer notes on schema versioning](https://awslabs.github.io/palace/
   - Added `config["Solver"]["Driven"]["EstimateError"]`: set to `false`, a driven simulation
     without adaptive mesh refinement skips the error estimate and the time and memory of
     its flux recovery solves. SchemaVer 6-11-0
+  - Added `config["Solver"]["Linear"]["ReleasePreconditioner"]`: set to `true`, a driven
+    simulation releases the preconditioner, with its multigrid hierarchy and its sparse
+    direct factorizations, once the linear system of a frequency (or of a sample of the
+    adaptive sweep) is solved, and builds it again for the next one. The preconditioner of
+    the previous frequency is then not kept while the operators of the next one are
+    assembled and factored, and the adaptive sweep no longer keeps it after its last sample.
+    It lowers the memory peak, at the cost of a new reordering for each factorization.
+    SchemaVer 6-12-0
 
 #### Interface Changes
 

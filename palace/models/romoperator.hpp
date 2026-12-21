@@ -290,6 +290,10 @@ protected:
   // HDM linear system solver and preconditioner.
   std::unique_ptr<ComplexKspSolver> ksp;
 
+  // Release the preconditioner with the HDM operators (see
+  // config::LinearSolverData::release_pc).
+  bool release_pc;
+
   // HDM operators and right-hand side of the most recent SolveHDM, kept so that a second
   // solve at the same frequency (a sample solved again from zero after its certification
   // failed) reuses the assembled operators and the preconditioner setup, and for the

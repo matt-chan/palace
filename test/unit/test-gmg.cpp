@@ -548,4 +548,49 @@ TEST_CASE("Geometric multigrid V-cycles chosen on the first two solves",
   }
 }
 
+TEST_CASE("Released preconditioner", "[gmg][Serial][Parallel]")
+{
+  // A preconditioner released between solves (BaseKspSolver::ReleasePreconditioner) is
+  // built again by SetOperators: the solves are those of a solver which keeps it, with the
+  // V-cycles chosen with "Auto" kept, also when it is released during the choice.
+  MPI_Comm comm = Mpi::World();
+  for (auto cycle : {MultigridCycle::SYMMETRIC, MultigridCycle::AUTO})
+  {
+    CAPTURE(cycle == MultigridCycle::AUTO);
+    ShiftedMaxwellProblem problem(cycle, 1);
+    auto &nd_spaces = problem.space_op->GetNDSpaces();
+    auto &h1_spaces = problem.space_op->GetH1Spaces();
+    const int n = problem.A->Height();
+    InspectableKspSolver<ComplexOperator> ksp_kept(problem.iodata, nd_spaces, &h1_spaces);
+    InspectableKspSolver<ComplexOperator> ksp(problem.iodata, nd_spaces, &h1_spaces);
+    ksp_kept.SetOperators(*problem.A, *problem.P);
+    for (int k = 0; k < 4; k++)
+    {
+      CAPTURE(k);
+      ComplexVector b(n), u_kept(n), u(n);
+      for (auto *v : {&b, &u_kept, &u})
+      {
+        v->UseDevice(true);
+      }
+      linalg::SetRandom(comm, b, k + 1);
+      u_kept = 0.0;
+      u = 0.0;
+      ksp.SetOperators(*problem.A, *problem.P);
+      const int its_kept = ksp_kept.NumTotalMultIterations(),
+                its = ksp.NumTotalMultIterations();
+      ksp_kept.Mult(b, u_kept);
+      ksp.Mult(b, u);
+      CHECK(ksp.GetConverged());
+      CHECK(ksp.NumTotalMultIterations() - its ==
+            ksp_kept.NumTotalMultIterations() - its_kept);
+      CHECK(RelativeDifference(comm, u, u_kept) <= 1.0e-9);
+      using GmgSolver = GeometricMultigridSolver<ComplexOperator>;
+      CHECK(dynamic_cast<GmgSolver &>(ksp.GetPreconditioner()).IsOneSided() ==
+            dynamic_cast<GmgSolver &>(ksp_kept.GetPreconditioner()).IsOneSided());
+      ksp.ReleasePreconditioner();
+      ksp.ReleasePreconditioner();  // Releasing a released preconditioner does nothing
+    }
+  }
+}
+
 }  // namespace palace

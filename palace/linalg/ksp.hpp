@@ -4,6 +4,7 @@
 #ifndef PALACE_LINALG_KSP_HPP
 #define PALACE_LINALG_KSP_HPP
 
+#include <functional>
 #include <memory>
 #include <type_traits>
 #include <vector>
@@ -75,6 +76,14 @@ protected:
   bool MultAutoCycle(const VecType &x, VecType &y, double &final_res,
                      double &initial_res) const;
 
+  // Builds a new preconditioner, for the solver constructed from a configuration, and
+  // whether the preconditioner is released (see ReleasePreconditioner). The V-cycles chosen
+  // for a released multigrid preconditioner (see SetAutoMultigridCycle): -1 while not yet
+  // chosen, else whether they are one-sided.
+  std::function<std::unique_ptr<Solver<OperType>>()> make_pc;
+  bool pc_released;
+  int released_one_sided;
+
   // Whether the most recent solve of the Krylov solver was stopped by the correction limit.
   bool KrylovCorrectionExceeded() const;
 
@@ -101,6 +110,11 @@ public:
   void SetAbsTol(double tol) { ksp->SetAbsTol(tol); }
 
   void SetOperators(const OperType &op, const OperType &pc_op);
+
+  // Release the preconditioner, with its multigrid hierarchy and sparse direct
+  // factorizations, until the next call of SetOperators builds it again. Only for a solver
+  // constructed from a configuration; otherwise the preconditioner is kept.
+  void ReleasePreconditioner();
 
   // Choose between symmetric and one-sided V-cycles for these multigrid preconditioners on
   // the next two solves, with GMRES or FGMRES: the first uses symmetric V-cycles and the

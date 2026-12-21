@@ -661,7 +661,8 @@ HybridBulkBoundaryOperator::HybridBulkBoundaryOperator(
 
 RomOperator::RomOperator(const IoData &iodata, SpaceOperator &space_op,
                          std::size_t max_size_per_excitation)
-  : space_op(space_op), orthog_type(iodata.solver.driven.adaptive_solver_gs_orthog_type)
+  : space_op(space_op), orthog_type(iodata.solver.driven.adaptive_solver_gs_orthog_type),
+    release_pc(iodata.solver.linear.release_pc)
 {
   // Construct the system matrices defining the linear operator. PEC boundaries are
   // handled simply by setting diagonal entries of the system matrix for the corresponding
@@ -1245,6 +1246,11 @@ bool RomOperator::SolveHDM(int excitation_idx, double omega, ComplexVector &u,
     hdm_A.reset();
     hdm_A2_full.reset();
     hdm_P.reset();
+    if (release_pc)
+    {
+      // Before the operators of the new frequency are assembled.
+      ksp->ReleasePreconditioner();
+    }
     hdm_P = space_op.GetPreconditionerMatrix<ComplexOperator>(1.0 + 0.0i, 1i * omega,
                                                               -omega * omega + 0.0i, omega);
     hdm_A = space_op.GetSystemOperator(omega, *hdm_P);
@@ -1296,6 +1302,11 @@ void RomOperator::ReleaseHDMOperators()
   hdm_A.reset();
   hdm_A2_full.reset();
   hdm_P.reset();
+  if (release_pc)
+  {
+    // Its factorizations are of the released operators: the next HDM solve builds it again.
+    ksp->ReleasePreconditioner();
+  }
   hdm_omega = std::numeric_limits<double>::quiet_NaN();
   hdm_b.Real().Destroy();
   hdm_b.Imag().Destroy();

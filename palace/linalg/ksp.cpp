@@ -496,6 +496,16 @@ BaseKspSolver<OperType>::BaseKspSolver(const config::LinearSolverData &linear,
                       fespaces, aux_fespaces))
 {
   use_timer = true;
+  if (pc)
+  {
+    // The spaces outlive the solver (the preconditioner refers to them).
+    make_pc = [linear, pc_mat_sym, verbose, &fespaces, aux_fespaces]()
+    {
+      return ConfigurePreconditionerSolver<OperType>(linear, pc_mat_sym, verbose,
+                                                     fespaces.GetFinestFESpace().GetComm(),
+                                                     fespaces, aux_fespaces);
+    };
+  }
   if (linear.mg_cycle == MultigridCycle::AUTO)
   {
     if (auto *gmg = dynamic_cast<GeometricMultigridSolver<OperType> *>(pc.get()))
@@ -519,7 +529,7 @@ BaseKspSolver<OperType>::BaseKspSolver(std::unique_ptr<IterativeSolver<OperType>
                                        std::unique_ptr<Solver<OperType>> &&pc)
   : ksp(std::move(ksp)), pc(std::move(pc)), ksp_mult(0), ksp_mult_it(0),
     ksp_mult_unconverged(0), converged(false), correction_exceeded(false), use_timer(false),
-    auto_cycle_print(0), auto_cycle_its(0)
+    auto_cycle_print(0), auto_cycle_its(0), pc_released(false), released_one_sided(-1)
 {
   if (this->pc)
   {
@@ -532,6 +542,23 @@ void BaseKspSolver<OperType>::SetOperators(const OperType &op, const OperType &p
 {
   BlockTimer bt(Timer::KSP_SETUP, use_timer);
   ksp->SetOperator(op);
+  if (pc_released)
+  {
+    pc = make_pc();
+    ksp->SetPreconditioner(*pc);
+    pc_released = false;
+    auto *gmg = dynamic_cast<GeometricMultigridSolver<OperType> *>(pc.get());
+    if (gmg && released_one_sided < 0)
+    {
+      const int its = auto_cycle_its;
+      SetAutoMultigridCycle({gmg}, auto_cycle_print);
+      auto_cycle_its = its;
+    }
+    else if (gmg)
+    {
+      gmg->SetOneSided(released_one_sided > 0);
+    }
+  }
   if (pc)
   {
     const auto *mg_op = dynamic_cast<const BaseMultigridOperator<OperType> *>(&pc_op);
@@ -545,6 +572,25 @@ void BaseKspSolver<OperType>::SetOperators(const OperType &op, const OperType &p
       pc->SetOperator(pc_op);
     }
   }
+}
+
+template <OperatorType OperType>
+void BaseKspSolver<OperType>::ReleasePreconditioner()
+{
+  if (!pc || !make_pc)
+  {
+    return;
+  }
+  // Keep the V-cycles chosen for a multigrid preconditioner, or the state of the choice.
+  if (auto *gmg = dynamic_cast<GeometricMultigridSolver<OperType> *>(pc.get()))
+  {
+    const bool choosing = std::find(auto_cycle_gmg.begin(), auto_cycle_gmg.end(), gmg) !=
+                          auto_cycle_gmg.end();
+    released_one_sided = choosing ? -1 : static_cast<int>(gmg->IsOneSided());
+  }
+  auto_cycle_gmg.clear();
+  pc.reset();
+  pc_released = true;
 }
 
 template <OperatorType OperType>
@@ -591,6 +637,8 @@ template <OperatorType OperType>
 void BaseKspSolver<OperType>::Mult(const VecType &x, VecType &y) const
 {
   BlockTimer bt(Timer::KSP, use_timer);
+  MFEM_VERIFY(!pc_released,
+              "The preconditioner was released: SetOperators must be called before Mult!");
   double final_res, initial_res;
   if (!auto_cycle_gmg.empty())
   {

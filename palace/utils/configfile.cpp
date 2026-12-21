@@ -2178,6 +2178,7 @@ LinearSolverData::LinearSolverData(const json &linear)
   pml_subdomain_solver = linear.value("PMLSubdomainSolver", pml_subdomain_solver);
   pml_smoother_threshold = linear.value("PMLSmootherThreshold", pml_smoother_threshold);
   reorder_reuse = linear.value("ReorderingReuse", reorder_reuse);
+  release_pc = linear.value("ReleasePreconditioner", release_pc);
   pc_side = linear.value("PCSide", pc_side);
   sym_factorization = linear.value("ColumnOrdering", sym_factorization);
   strumpack_compression_type =

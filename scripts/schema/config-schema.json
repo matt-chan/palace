@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "urn:palace:schema:6-11-0",
+  "$id": "urn:palace:schema:6-12-0",
   "title": "Configuration File Schema",
   "description": "Palace configuration file schema for 3D electromagnetic simulations.",
   "type": "object",
@@ -3864,6 +3864,12 @@
           "type": "boolean",
           "description": "Reuse the matrix reordering from the previous solve.",
           "default": true,
+          "x-palace-advanced": true
+        },
+        "ReleasePreconditioner": {
+          "type": "boolean",
+          "description": "For driven simulations, release the preconditioner (its multigrid hierarchy and its sparse direct factorizations) once the linear system of a frequency is solved, and build it again for the next frequency. This lowers the memory peak, since the preconditioner of the previous frequency is no longer kept while the operators of the next one are assembled, at the cost of a new reordering for each factorization (see `\"ReorderingReuse\"`).",
+          "default": false,
           "x-palace-advanced": true
         },
         "PCSide": {
