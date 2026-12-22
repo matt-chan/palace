@@ -81,6 +81,28 @@ public:
   PreconditionerBackendScope &operator=(const PreconditionerBackendScope &) = delete;
 };
 
+// Whether the operators of the preconditioner backend can also be applied on the primary
+// backend: their fallback operators, which share the quadrature data and the element
+// restrictions, then use the primary backend's resource.
+bool PreconditionerFallbackIsPrimary();
+
+// While an object of this class exists, ceed::Operator applies the operators of the
+// preconditioner backend through their fallback operators, thus in the precision of the
+// primary backend and without another copy of their data. Only for
+// PreconditionerFallbackIsPrimary(). Construct and destroy it outside of OpenMP parallel
+// regions.
+class PreconditionerFallbackScope
+{
+private:
+  bool prev;
+
+public:
+  PreconditionerFallbackScope();
+  ~PreconditionerFallbackScope();
+  PreconditionerFallbackScope(const PreconditionerFallbackScope &) = delete;
+  PreconditionerFallbackScope &operator=(const PreconditionerFallbackScope &) = delete;
+};
+
 // Initialize a CeedVector from an mfem::Vector. When init is false, expects an existing
 // CeedVector of exactly the same length and only replaces its borrowed data pointer.
 void InitCeedVector(const mfem::Vector &v, Ceed ceed, CeedVector *cv, bool init = true,
@@ -125,6 +147,9 @@ const std::vector<Ceed> &GetCeedObjects();
 
 // Convenience method for number of ceeds of the active backend.
 std::size_t NumCeeds();
+
+// Whether a PreconditionerFallbackScope is active.
+bool UsePreconditionerFallback();
 
 // Access the Ceed objects of all backends, for the setup and teardown of per-context
 // caches.

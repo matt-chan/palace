@@ -16,7 +16,7 @@ namespace internal
 {
 
 static std::vector<Ceed> ceeds, pc_ceeds;
-static bool use_pc_ceeds = false;
+static bool use_pc_ceeds = false, use_pc_fallback = false;
 
 const std::vector<Ceed> &GetCeedObjects()
 {
@@ -26,6 +26,11 @@ const std::vector<Ceed> &GetCeedObjects()
 std::size_t NumCeeds()
 {
   return GetCeedObjects().size();
+}
+
+bool UsePreconditionerFallback()
+{
+  return use_pc_fallback;
 }
 
 std::vector<Ceed> GetAllCeedObjects()
@@ -157,6 +162,37 @@ PreconditionerBackendScope::PreconditionerBackendScope() : prev(internal::use_pc
 PreconditionerBackendScope::~PreconditionerBackendScope()
 {
   internal::use_pc_ceeds = prev;
+}
+
+bool PreconditionerFallbackIsPrimary()
+{
+  if (!HasPreconditionerBackend() || internal::pc_ceeds.size() != internal::ceeds.size())
+  {
+    return false;
+  }
+  Ceed ceed = internal::pc_ceeds[0], fallback = nullptr;
+  PalaceCeedCall(ceed, CeedGetOperatorFallbackCeed(ceed, &fallback));
+  if (!fallback)
+  {
+    return false;
+  }
+  const char *resource;
+  PalaceCeedCall(ceed, CeedGetResource(fallback, &resource));
+  const bool same = (PrintResource(internal::ceeds) == resource);
+  PalaceCeedCall(ceed, CeedDestroy(&fallback));
+  return same;
+}
+
+PreconditionerFallbackScope::PreconditionerFallbackScope() : prev(internal::use_pc_fallback)
+{
+  MFEM_ASSERT(!utils::InParallel(),
+              "PreconditionerFallbackScope cannot be used within an OpenMP parallel region!");
+  internal::use_pc_fallback = true;
+}
+
+PreconditionerFallbackScope::~PreconditionerFallbackScope()
+{
+  internal::use_pc_fallback = prev;
 }
 
 CeedMemType GetUsableMemType(Ceed ceed)

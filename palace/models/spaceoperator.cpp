@@ -2679,14 +2679,74 @@ std::unique_ptr<OperType> SpaceOperator::GetPreconditionerMatrix(ScalarType a0,
   return B;
 }
 
+namespace
+{
+
+// Applies an operator assembled on the preconditioner's libCEED backend on the primary
+// backend, through its fallback operators (see ceed::PreconditionerFallbackScope).
+class PreconditionerFallbackOperator : public ComplexOperator
+{
+private:
+  const ComplexOperator &A;
+
+public:
+  PreconditionerFallbackOperator(const ComplexOperator &A)
+    : ComplexOperator(A.Height(), A.Width()), A(A)
+  {
+  }
+
+  void Mult(const ComplexVector &x, ComplexVector &y) const override
+  {
+    ceed::PreconditionerFallbackScope scope;
+    A.Mult(x, y);
+  }
+
+  void MultTranspose(const ComplexVector &x, ComplexVector &y) const override
+  {
+    ceed::PreconditionerFallbackScope scope;
+    A.MultTranspose(x, y);
+  }
+
+  void MultHermitianTranspose(const ComplexVector &x, ComplexVector &y) const override
+  {
+    ceed::PreconditionerFallbackScope scope;
+    A.MultHermitianTranspose(x, y);
+  }
+
+  void AddMult(const ComplexVector &x, ComplexVector &y,
+               const std::complex<double> a = 1.0) const override
+  {
+    ceed::PreconditionerFallbackScope scope;
+    A.AddMult(x, y, a);
+  }
+
+  void AddMultTranspose(const ComplexVector &x, ComplexVector &y,
+                        const std::complex<double> a = 1.0) const override
+  {
+    ceed::PreconditionerFallbackScope scope;
+    A.AddMultTranspose(x, y, a);
+  }
+
+  void AddMultHermitianTranspose(const ComplexVector &x, ComplexVector &y,
+                                 const std::complex<double> a = 1.0) const override
+  {
+    ceed::PreconditionerFallbackScope scope;
+    A.AddMultHermitianTranspose(x, y, a);
+  }
+};
+
+}  // namespace
+
 std::unique_ptr<ComplexOperator> SpaceOperator::GetSystemOperator(double omega,
                                                                   const ComplexOperator &P)
 {
   // With a separate preconditioner backend (for example in single precision), the finest
-  // level is not the system operator: the caller assembles K, C, M and A2 on the primary
+  // level is applied through its fallback operators, which share its data, when they are on
+  // the primary backend. Otherwise, the caller assembles K, C, M and A2 on the primary
   // backend instead.
+  const bool pc_backend = ceed::HasPreconditionerBackend();
   if (pc_mat_real || pc_mat_shifted || GetNDSpaces().GetNumLevels() < 2 ||
-      ceed::HasPreconditionerBackend())
+      (pc_backend && !ceed::PreconditionerFallbackIsPrimary()))
   {
     return {};
   }
@@ -2696,7 +2756,10 @@ std::unique_ptr<ComplexOperator> SpaceOperator::GetSystemOperator(double omega,
 
   // The finest level has the same terms as K, C, M and the sparse part of
   // GetExtraSystemOperator(ω). Add the matrix-free terms of GetExtraSystemOperator.
-  auto A = std::make_unique<SumComplexOperator>(mg->GetFinestOperator());
+  auto A = pc_backend ? std::make_unique<SumComplexOperator>(
+                            std::make_unique<PreconditionerFallbackOperator>(
+                                mg->GetFinestOperator()))
+                      : std::make_unique<SumComplexOperator>(mg->GetFinestOperator());
   if (auto W = wave_port_op.GetModalCorrectionOperator(omega, GetNDSpace(),
                                                        nd_dbc_tdof_lists.back()))
   {

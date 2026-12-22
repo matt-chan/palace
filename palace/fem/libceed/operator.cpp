@@ -148,6 +148,31 @@ void Operator::AssembleDiagonal(Vector &diag) const
 namespace
 {
 
+// Apply the fallback operators of the sub-operators. The composite itself may be created on
+// the delegate of the backend, which has no fallback. A fallback is owned by its operator
+// and created on the first call.
+void ApplyAddFallback(Ceed ceed, CeedOperator op, CeedVector u, CeedVector v)
+{
+  bool composite;
+  PalaceCeedCall(ceed, CeedOperatorIsComposite(op, &composite));
+  if (composite)
+  {
+    CeedInt num_sub;
+    CeedOperator *sub_ops;
+    PalaceCeedCall(ceed, CeedOperatorCompositeGetNumSub(op, &num_sub));
+    PalaceCeedCall(ceed, CeedOperatorCompositeGetSubList(op, &sub_ops));
+    for (CeedInt k = 0; k < num_sub; k++)
+    {
+      ApplyAddFallback(ceed, sub_ops[k], u, v);
+    }
+    return;
+  }
+  CeedOperator fallback = nullptr;
+  PalaceCeedCall(ceed, CeedOperatorGetFallback(op, &fallback));
+  MFEM_VERIFY(fallback, "Missing fallback operator for the preconditioner backend!");
+  PalaceCeedCall(ceed, CeedOperatorApplyAdd(fallback, u, v, CEED_REQUEST_IMMEDIATE));
+}
+
 inline void CeedAddMult(const std::vector<CeedOperator> &op,
                         const std::vector<CeedVector> &u, const std::vector<CeedVector> &v,
                         const Vector &x, Vector &y)
@@ -168,8 +193,15 @@ inline void CeedAddMult(const std::vector<CeedOperator> &op,
     PalaceCeedCall(ceed, CeedVectorSetArray(u[id], mem, CEED_USE_POINTER,
                                             const_cast<CeedScalar *>(x_data)));
     PalaceCeedCall(ceed, CeedVectorSetArray(v[id], mem, CEED_USE_POINTER, y_data));
-    PalaceCeedCall(ceed,
-                   CeedOperatorApplyAdd(op[id], u[id], v[id], CEED_REQUEST_IMMEDIATE));
+    if (internal::UsePreconditionerFallback())
+    {
+      ApplyAddFallback(ceed, op[id], u[id], v[id]);
+    }
+    else
+    {
+      PalaceCeedCall(ceed,
+                     CeedOperatorApplyAdd(op[id], u[id], v[id], CEED_REQUEST_IMMEDIATE));
+    }
     PalaceCeedCall(ceed, CeedVectorTakeArray(u[id], mem, nullptr));
     PalaceCeedCall(ceed, CeedVectorTakeArray(v[id], mem, nullptr));
   }
