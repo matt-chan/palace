@@ -206,6 +206,35 @@ ErrorIndicator DrivenSolver::SweepUniform(SpaceOperator &space_op) const
   linalg::SolutionHistory<ComplexOperator> E_prev(
       (iodata.solver.linear.initial_guess && capacity > 1) ? capacity : 0, E.Size());
 
+  // With a shared factorization, every excitation of a frequency is solved during the sweep
+  // of the first excitation, with the preconditioner set up once for that frequency: the
+  // system matrix does not depend on the excitation. The solutions of the later excitations
+  // are held until the sweep of their excitation, which then only postprocesses them, so
+  // the outputs keep their order. Each later excitation has its own solution history for
+  // the initial guess.
+  const bool share_factor = iodata.solver.driven.share_factorization &&
+                            port_excitations.Size() > 1 &&
+                            iodata.solver.driven.restart == 1 && plane_wave_op.Empty();
+  std::vector<int> excitation_indices;
+  for (const auto &[idx, spec] : port_excitations)
+  {
+    excitation_indices.push_back(idx);
+  }
+  std::vector<linalg::SolutionHistory<ComplexOperator>> E_prev_held;
+  std::vector<std::vector<std::unique_ptr<ComplexVector>>> E_held;
+  if (share_factor)
+  {
+    Mpi::Print("\nSolving all {:d} excitations of a frequency with one preconditioner "
+               "setup\n",
+               port_excitations.Size());
+    for (std::size_t k = 1; k < port_excitations.Size(); k++)
+    {
+      E_prev_held.emplace_back(
+          (iodata.solver.linear.initial_guess && capacity > 1) ? capacity : 0, E.Size());
+      E_held.emplace_back(omega_sample.size());
+    }
+  }
+
   for (const auto &[excitation_idx, excitation_spec] : port_excitations)
   {
     if (++excitation_counter < excitation_restart_counter)
@@ -228,6 +257,27 @@ ErrorIndicator DrivenSolver::SweepUniform(SpaceOperator &space_op) const
     for (std::size_t omega_i = omega_start; omega_i < omega_sample.size(); omega_i++)
     {
       auto omega = omega_sample[omega_i];
+      const bool held = share_factor && excitation_counter > 1;
+      if (held)
+      {
+        // Solved during the sweep of the first excitation.
+        Mpi::Print(
+            "\nIt {:d}/{:d}: ω/2π = {:.3e} GHz (total elapsed time = {:.2e} s, solve "
+            "{:d}/{:d}, solved with the first excitation)\n",
+            omega_i + 1, omega_sample.size(),
+            iodata.units.Dimensionalize<Units::ValueType::FREQUENCY>(omega) /
+                (2 * std::numbers::pi),
+            Timer::Duration(Timer::Now() - t0).count(),
+            1 + omega_i + (excitation_counter - 1) * omega_sample.size(),
+            omega_sample.size() * port_excitations.Size());
+        space_op.GetExcitationVector(excitation_idx, omega, RHS);
+        auto &E_h = E_held[excitation_counter - 2][omega_i];
+        E = *E_h;
+        E_h.reset();
+        Mpi::Print("\n");
+      }
+      else
+      {
       // Assemble frequency dependent matrices and initialize operators in linear
       // solver. A refers to P and A2, so both must outlive it.
       auto P = space_op.GetPreconditionerMatrix<ComplexOperator>(
@@ -272,6 +322,36 @@ ErrorIndicator DrivenSolver::SweepUniform(SpaceOperator &space_op) const
       Mpi::Print("\n");
       ksp->Mult(RHS, E);
       E_prev.Push(E);
+      if (share_factor)
+      {
+        // The other excitations of this frequency, with the same preconditioner. The
+        // first excitation's solution and right-hand side are kept for its postprocessing.
+        ComplexVector RHS_k(RHS.Size()), E_k(E.Size());
+        RHS_k.UseDevice(true);
+        E_k.UseDevice(true);
+        for (std::size_t k = 1; k < excitation_indices.size(); k++)
+        {
+          Mpi::Print("\n Excitation index {:d} ({:d}/{:d}) with the same preconditioner:\n",
+                     excitation_indices[k], k + 1, excitation_indices.size());
+          auto &E_prev_k = E_prev_held[k - 1];
+          space_op.GetExcitationVector(excitation_indices[k], omega, RHS_k);
+          E_k = 0.0;
+          if (E_prev_k.Size() > 1)
+          {
+            BlockTimer bt(Timer::KSP_INITIAL_GUESS);
+            E_prev_k.MinimalResidualCombination(space_op.GetComm(), *A, RHS_k, E_k);
+          }
+          else if (omega_i > omega_start)
+          {
+            // As for the first excitation: start from the previous frequency's solution.
+            E_k = *E_held[k - 1][omega_i - 1];
+          }
+          Mpi::Print("\n");
+          ksp->Mult(RHS_k, E_k);
+          E_prev_k.Push(E_k);
+          E_held[k - 1][omega_i] = std::make_unique<ComplexVector>(E_k);
+        }
+      }
       if (iodata.solver.linear.release_pc && ksp)
       {
         // Not kept through the postprocessing of this frequency and the assembly of the
@@ -280,7 +360,7 @@ ErrorIndicator DrivenSolver::SweepUniform(SpaceOperator &space_op) const
       }
 
       if (omega_i + 1 == omega_sample.size() &&
-          excitation_counter == port_excitations.Size())
+          (share_factor || excitation_counter == port_excitations.Size()))
       {
         // That was the last solve: save the solver totals and release the linear solver
         // and system operators, so they do not add to the memory peak of the field output
@@ -294,6 +374,8 @@ ErrorIndicator DrivenSolver::SweepUniform(SpaceOperator &space_op) const
         K.reset();
         C.reset();
         M.reset();
+        E_prev_held.clear();
+      }
       }
 
       // Start Post-processing.

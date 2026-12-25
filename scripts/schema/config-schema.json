@@ -3403,6 +3403,11 @@
           "description": "Compute the error estimate of the solutions, written to `error-indicators.csv` and required for adaptive mesh refinement ([MaxIts](@ref config-model-refinement-maxits) > 0). Set to `false` to skip the flux recovery solves of the estimator, and their time and memory, when no error estimate is needed.",
           "default": true
         },
+        "ShareFactorization": {
+          "type": "boolean",
+          "description": "For a uniform sweep with more than one excitation, solve all excitations of a frequency with the preconditioner (and its sparse direct factorizations) set up once for that frequency, instead of once per excitation and frequency. The solutions of the later excitations are kept in memory (one solution vector per excitation and frequency) until they are postprocessed, so the output files are unchanged. Ignored for a single excitation, with `\"Restart\"` > 1, with plane wave excitations, and for the adaptive sweep.",
+          "default": false
+        },
         "AdaptiveCircuitSynthesisAnchorFreq": {
           "oneOf": [
             {

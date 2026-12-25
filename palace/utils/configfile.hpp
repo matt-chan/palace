@@ -1228,6 +1228,12 @@ public:
   // estimator are skipped.
   bool estimate_error = true;
 
+  // Uniform sweep with more than one excitation: solve every excitation of a frequency
+  // with the preconditioner set up once for that frequency, instead of setting it up again
+  // for each excitation. The solutions of the later excitations are held (one vector per
+  // excitation and frequency) until their postprocessing, which keeps its order.
+  bool share_factorization = false;
+
   // Screening frequencies ν of the anchor solves during circuit synthesis [GHz]
   // (nondimensionalized on input like the sweep frequencies), in ascending order. Each
   // anchor system (K₀ + ν²M) x = b_p is symmetric, and positive definite for any ν > 0 when
