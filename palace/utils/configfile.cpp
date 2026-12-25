@@ -1839,6 +1839,7 @@ DrivenSolverData::DrivenSolverData(const json &driven)
                    adaptive_circuit_synthesis_domain_orthog);
   adaptive_save_basis = driven.value("AdaptiveSaveBasis", adaptive_save_basis);
   estimate_error = driven.value("EstimateError", estimate_error);
+  share_factorization = driven.value("ShareFactorization", share_factorization);
   if (auto it = driven.find("AdaptiveCircuitSynthesisAnchorFreq"); it != driven.end())
   {
     // A single screening frequency or a list of them.
