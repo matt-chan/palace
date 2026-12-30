@@ -241,30 +241,63 @@ PostOperator<solver_t>::PostOperator(const config::ProblemData &problem,
   // active group with the coefficients of the system matrix
   // (SurfaceConductivityOperator::AddBoundaryMassBdrCoefficients: 1 on exterior faces, 2 on
   // the two surfaces of interior sheets), assembled once.
+  //
+  // The list is the same on every process, in the same order, with the group index carried
+  // along: each process builds the form of every group, also one without local faces of the
+  // group (an empty form, whose local contribution is zero), because the measurement sums
+  // the per-group values over the processes. Whether a group is present is decided
+  // globally, and a group without faces on any process is left out on every process.
   if constexpr (solver_t == ProblemType::DRIVEN)
   {
     const auto &surf_sigma_op = fem_op->GetSurfaceTerms().GetSurfaceConductivityOp();
+    const MPI_Comm comm = fem_op->GetComm();
     for (std::size_t g = 0; g < surf_sigma_op.Size(); g++)
     {
-      if (!surf_sigma_op.IsActive(g))
+      if (!surf_sigma_op.IsActive(g))  // From the configuration: the same on every process
       {
         continue;
       }
       MaterialPropertyCoefficient fb(fem_op->GetMaterialOp().MaxCeedBdrAttribute());
       surf_sigma_op.AddBoundaryMassBdrCoefficients(g, fb);
-      if (fb.empty())
+      int local[2] = {fb.empty() ? 0 : 1, 1}, global[2] = {local[0], local[1]};
+      Mpi::GlobalSum(2, global, comm);
+      if (global[0] == 0)
       {
+        Mpi::Warning(comm,
+                     "Finite conductivity group {:d} has no boundary faces in the mesh; it "
+                     "is left out of surface-Loss.csv!\n",
+                     g + 1);
         continue;
       }
+      Mpi::Print(comm,
+                 "surface-Loss: finite conductivity group {:d} has faces on {:d} of {:d} "
+                 "processes\n",
+                 g + 1, global[0], global[1]);
       BilinearForm m(fem_op->GetNDSpace());
-      m.AddBoundaryIntegrator<VectorFEMassIntegrator>(fb);
+      if (!fb.empty())
+      {
+        m.AddBoundaryIntegrator<VectorFEMassIntegrator>(fb);
+      }
       surf_loss_ops.emplace_back(static_cast<int>(g), m.PartialAssemble());
     }
-    if (!surf_loss_ops.empty())
+
+    // Every process must hold the same groups in the same order (the per-group sums below
+    // and the projections of the adaptive sweep are collective).
     {
-      surf_loss_work.SetSize(surf_loss_ops.front().second->Height());
-      surf_loss_work.UseDevice(true);
+      long long n[2] = {static_cast<long long>(surf_loss_ops.size()), 0};
+      for (std::size_t i = 0; i < surf_loss_ops.size(); i++)
+      {
+        n[1] += static_cast<long long>(i + 1) * (surf_loss_ops[i].first + 1);
+      }
+      long long n_min[2] = {n[0], n[1]}, n_max[2] = {n[0], n[1]};
+      Mpi::GlobalMin(2, n_min, comm);
+      Mpi::GlobalMax(2, n_max, comm);
+      MFEM_VERIFY(n_min[0] == n_max[0] && n_min[1] == n_max[1],
+                  "surface-Loss: the finite conductivity groups differ between processes ("
+                      << n_min[0] << " to " << n_max[0] << " groups)!");
     }
+    surf_loss_work.SetSize(fem_op->GetNDSpace().GetVSize());
+    surf_loss_work.UseDevice(true);
   }
 
   // Prepare for saving fields
