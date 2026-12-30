@@ -237,6 +237,36 @@ PostOperator<solver_t>::PostOperator(const config::ProblemData &problem,
     }
   }
 
+  // Power dissipated in the finite conductivity boundaries: the boundary mass of each
+  // active group with the coefficients of the system matrix
+  // (SurfaceConductivityOperator::AddBoundaryMassBdrCoefficients: 1 on exterior faces, 2 on
+  // the two surfaces of interior sheets), assembled once.
+  if constexpr (solver_t == ProblemType::DRIVEN)
+  {
+    const auto &surf_sigma_op = fem_op->GetSurfaceTerms().GetSurfaceConductivityOp();
+    for (std::size_t g = 0; g < surf_sigma_op.Size(); g++)
+    {
+      if (!surf_sigma_op.IsActive(g))
+      {
+        continue;
+      }
+      MaterialPropertyCoefficient fb(fem_op->GetMaterialOp().MaxCeedBdrAttribute());
+      surf_sigma_op.AddBoundaryMassBdrCoefficients(g, fb);
+      if (fb.empty())
+      {
+        continue;
+      }
+      BilinearForm m(fem_op->GetNDSpace());
+      m.AddBoundaryIntegrator<VectorFEMassIntegrator>(fb);
+      surf_loss_ops.emplace_back(static_cast<int>(g), m.PartialAssemble());
+    }
+    if (!surf_loss_ops.empty())
+    {
+      surf_loss_work.SetSize(surf_loss_ops.front().second->Height());
+      surf_loss_work.UseDevice(true);
+    }
+  }
+
   // Prepare for saving fields
   enable_paraview_output = problem.output_formats.paraview;
   enable_gridfunction_output = problem.output_formats.gridfunction;
@@ -2434,6 +2464,48 @@ void PostOperator<solver_t>::MeasureSurfaceFlux() const
 }
 
 template <ProblemType solver_t>
+void PostOperator<solver_t>::MeasureSurfaceLoss() const
+{
+  // Time-averaged power dissipated in finite conductivity group g by the discrete solution,
+  // P_g = 1/2 Re{Y_g} (e_rᵀ M_g e_r + e_iᵀ M_g e_i), with the surface admittance
+  // Y_g = 1/Z_g = (i ω / Z_g) / (i ω) of the scalar i ω / Z_g(ω) which multiplies M_g in
+  // the system matrix (SurfaceConductivityOperator::EvaluateScalar): Re{Y_g} =
+  // Im{i ω / Z_g} / ω. For the time convention exp(i ω t), the surface current
+  // J_s = Y_g E_t dissipates 1/2 Re{E_t ⋅ J_s*} = 1/2 Re{Y_g} |E_t|² per unit area, with
+  // the time-average weight of the Poynting power flux (SurfacePostOperator).
+  measurement_cache.surface_loss_i.clear();
+  if constexpr (solver_t == ProblemType::DRIVEN)
+  {
+    if (surf_loss_ops.empty())
+    {
+      return;
+    }
+    const auto &surf_sigma_op = fem_op->GetSurfaceTerms().GetSurfaceConductivityOp();
+    const double omega = measurement_cache.freq.real();
+    std::vector<double> dot(surf_loss_ops.size(), 0.0);
+    for (std::size_t i = 0; i < surf_loss_ops.size(); i++)
+    {
+      const auto &M = *surf_loss_ops[i].second;
+      M.Mult(E->Real(), surf_loss_work);
+      dot[i] = linalg::LocalDot(E->Real(), surf_loss_work);
+      if (E->HasImag())
+      {
+        M.Mult(E->Imag(), surf_loss_work);
+        dot[i] += linalg::LocalDot(E->Imag(), surf_loss_work);
+      }
+    }
+    Mpi::GlobalSum(static_cast<int>(dot.size()), dot.data(), fem_op->GetComm());
+    for (std::size_t i = 0; i < surf_loss_ops.size(); i++)
+    {
+      const int g = surf_loss_ops[i].first;
+      const double re_Y = surf_sigma_op.EvaluateScalar(g, omega).imag() / omega;
+      measurement_cache.surface_loss_i.emplace_back(
+          g + 1, electromagnetics::TimeAverageWeight(E->HasImag()) * re_Y * dot[i]);
+    }
+  }
+}
+
+template <ProblemType solver_t>
 void PostOperator<solver_t>::MeasureFarField() const
 {
   if constexpr (solver_t == ProblemType::DRIVEN || solver_t == ProblemType::EIGENMODE)
@@ -2753,6 +2825,14 @@ void PostOperator<solver_t>::ConfigureReducedPostprocessing(const RomOperator &r
     }
     return reduced;
   };
+  {
+    std::vector<std::unique_ptr<ParOperator>> ops_loss;
+    for (const auto &[g, M] : surf_loss_ops)
+    {
+      ops_loss.push_back(std::make_unique<ParOperator>(*M, nd_fespace));
+    }
+    reduced_surface_loss = ProjectSymmetricOperators(comm, basis, pointers(ops_loss, 0));
+  }
   reduced_energy_E_fd = unpack_fd(dom_post_op.M_elec_fd);
   reduced_domain_energy_E_fd.clear();
   for (const auto &[idx, forms] : dom_post_op.M_elec_fd_i)
@@ -2885,6 +2965,21 @@ void PostOperator<solver_t>::MeasureAndPrintReduced(int ex_idx, int step,
         (electromagnetics::UnitPowerAmplitude(true) * data.modal_reaction);
   }
   MeasureSParameter();
+
+  // The power dissipated in the finite conductivity groups (MeasureSurfaceLoss), a
+  // quadratic form in the real basis.
+  {
+    const auto &surf_sigma_op = fem_op->GetSurfaceTerms().GetSurfaceConductivityOp();
+    for (std::size_t i = 0; i < surf_loss_ops.size(); i++)
+    {
+      const int g = surf_loss_ops[i].first;
+      const double re_Y = surf_sigma_op.EvaluateScalar(g, omega.real()).imag() / omega.real();
+      const auto &A = reduced_surface_loss[i];
+      const double dot = (Y.array() * (A * Y).array()).sum();
+      measurement_cache.surface_loss_i.emplace_back(
+          g + 1, electromagnetics::TimeAverageWeight(true) * re_Y * dot);
+    }
+  }
 
   const std::complex<double> freq =
       units.Dimensionalize<Units::ValueType::FREQUENCY>(omega) / (2 * std::numbers::pi);

@@ -140,6 +140,11 @@ Measurement Measurement::Dimensionalize(const Units &units,
       flux.Phi *= units.GetScaleFactor<Units::ValueType::POWER>();
     }
   }
+  for (const auto &[g, P] : nondim_measurement_cache.surface_loss_i)
+  {
+    measurement_cache.surface_loss_i.emplace_back(
+        g, units.Dimensionalize<Units::ValueType::POWER>(P));
+  }
 
   for (const auto &data : nondim_measurement_cache.interface_eps_i)
   {
@@ -302,6 +307,11 @@ Measurement Measurement::Nondimensionalize(const Units &units,
     {
       flux.Phi /= units.GetScaleFactor<Units::ValueType::POWER>();
     }
+  }
+  for (const auto &[g, P] : dim_measurement_cache.surface_loss_i)
+  {
+    measurement_cache.surface_loss_i.emplace_back(
+        g, units.Nondimensionalize<Units::ValueType::POWER>(P));
   }
 
   for (const auto &data : dim_measurement_cache.interface_eps_i)
@@ -591,6 +601,7 @@ void PostOperatorCSV<solver_t>::FlushDeferredTables()
   WriteTable(port_I);
   WriteTable(port_S);
   WriteTable(port_Z);
+  WriteTable(surface_Loss);
   WriteTable(floquet_port_S);
   WriteTable(farfield_E);
   WriteTable(farfield_rcs);
@@ -793,6 +804,51 @@ void PostOperatorCSV<solver_t>::PrintSurfaceF()
     }
   }
   WriteTable(*surface_F);
+}
+
+template <ProblemType solver_t>
+void PostOperatorCSV<solver_t>::InitializeSurfaceLoss(const std::vector<int> &groups)
+  requires(solver_t == ProblemType::DRIVEN)
+{
+  // One column per finite conductivity group (1-based index in the list of groups of
+  // SurfaceConductivityOperator) and excitation, in a file of its own so that the other
+  // tables are unchanged.
+  if (groups.empty())
+  {
+    return;
+  }
+
+  surface_Loss = TableWithCSVFile(post_dir / "surface-Loss.csv", reload_table);
+
+  Table t;  // Define table locally first due to potential reload.
+  t.reserve(nr_expected_measurement_rows, 1 + ex_idx_v_all.size() * groups.size());
+  t.insert("idx", LabelIndexCol(solver_t), -1, 0, PrecIndexCol(solver_t), "");
+  for (const auto ex_idx : ex_idx_v_all)
+  {
+    std::string ex_label = HasSingleExIdx() ? "" : fmt::format("[{}]", ex_idx);
+    for (const auto g : groups)
+    {
+      t.insert(fmt::format("L_{}_{}", g, ex_idx),
+               fmt::format("P_loss[{}]{} (W)", g, ex_label), ex_idx);
+    }
+  }
+  MoveTableValidateReload(*surface_Loss, std::move(t));
+}
+
+template <ProblemType solver_t>
+void PostOperatorCSV<solver_t>::PrintSurfaceLoss()
+  requires(solver_t == ProblemType::DRIVEN)
+{
+  if (!surface_Loss)
+  {
+    return;
+  }
+  CheckAppendIndex(surface_Loss->table["idx"], row_idx_v, row_i);
+  for (const auto &[g, P] : measurement_cache.surface_loss_i)
+  {
+    surface_Loss->table[fmt::format("L_{}_{}", g, m_ex_idx)] << P;
+  }
+  WriteTable(*surface_Loss);
 }
 
 template <ProblemType solver_t>
@@ -2073,6 +2129,12 @@ void PostOperatorCSV<solver_t>::InitializeCSVDataCollection(
     InitializePortS(*post_op.fem_op);
     InitializePortZ(*post_op.fem_op);
     InitializeFloquetPortS(*post_op.fem_op);
+    std::vector<int> loss_groups;
+    for (const auto &[g, M] : post_op.surf_loss_ops)
+    {
+      loss_groups.push_back(g + 1);
+    }
+    InitializeSurfaceLoss(loss_groups);
   }
   if constexpr (solver_t == ProblemType::DRIVEN || solver_t == ProblemType::EIGENMODE)
   {
@@ -2157,6 +2219,7 @@ void PostOperatorCSV<solver_t>::PrintAllCSVData(
     PrintPortS();
     PrintPortZ();
     PrintFloquetPortS();
+    PrintSurfaceLoss();
   }
   if constexpr (solver_t == ProblemType::EIGENMODE || solver_t == ProblemType::DRIVEN)
   {

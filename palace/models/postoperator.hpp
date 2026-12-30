@@ -373,6 +373,15 @@ protected:
   ReducedFrequencyDependentForms reduced_energy_E_fd;
   std::map<int, ReducedFrequencyDependentForms> reduced_domain_energy_E_fd;
 
+  // Driven: the unit-coefficient boundary mass M_g of each active finite conductivity group
+  // g (0-based, SurfaceConductivityOperator), the operator which the scalar i ω / Z_g(ω)
+  // multiplies in the system matrix (with the factor 2 of interior sheets), on the local
+  // dofs, for the power dissipated in the group (MeasureSurfaceLoss), and its projections
+  // onto the basis of the adaptive sweep.
+  std::vector<std::pair<int, std::unique_ptr<Operator>>> surf_loss_ops;
+  mutable Vector surf_loss_work;
+  std::vector<Eigen::MatrixXd> reduced_surface_loss;
+
   // Reduced solution coefficients of the adaptive sweep by excitation and output frequency,
   // kept on the root for WriteBasisCoefficients.
   std::map<int, std::vector<Eigen::VectorXcd>> basis_coefficients;
@@ -413,6 +422,7 @@ protected:
   void MeasureLumpedPortsEig() const;  // Depends: DomainFieldEnergy, LumpedPorts
   void MeasureSParameter() const;      // Depends: LumpedPorts, WavePorts, FloquetPorts
   void MeasureSurfaceFlux() const;
+  void MeasureSurfaceLoss() const;
   void MeasureFarField() const;
   void MeasureInterfaceEFieldEnergy() const;  // Depends: LumpedPorts
   void MeasureProbes() const;
@@ -428,6 +438,7 @@ protected:
     MeasureLumpedPortsEig();
     MeasureSParameter();
     MeasureSurfaceFlux();
+    MeasureSurfaceLoss();
     MeasureInterfaceEFieldEnergy();
     MeasureProbes();
     MeasureFarField();

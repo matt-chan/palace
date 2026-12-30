@@ -253,6 +253,9 @@ struct Measurement
   std::vector<std::complex<double>> probe_B_field;
 
   std::vector<FluxData> surface_flux_i;
+  // Driven: time-averaged power dissipated in each finite conductivity group, by its
+  // 1-based group index (PostOperator::MeasureSurfaceLoss).
+  std::vector<std::pair<int, double>> surface_loss_i;
   // Interface participations, normalized by U, so empty without it.
   std::vector<InterfaceData> interface_eps_i;
   FarFieldData farfield;
@@ -433,6 +436,13 @@ protected:
   void InitializePortZ(const SpaceOperator &fem_op)
     requires(solver_t == ProblemType::DRIVEN);
   void PrintPortZ()
+    requires(solver_t == ProblemType::DRIVEN);
+
+  // Driven: power dissipated in the finite conductivity boundaries.
+  std::optional<TableWithCSVFile> surface_Loss;
+  void InitializeSurfaceLoss(const std::vector<int> &groups)
+    requires(solver_t == ProblemType::DRIVEN);
+  void PrintSurfaceLoss()
     requires(solver_t == ProblemType::DRIVEN);
 
   // Driven: Floquet port S-parameters.
